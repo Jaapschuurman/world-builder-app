@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>World Builder (v28.0)</title>
+<title>World Builder (v28.1)</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Almendra:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -5278,8 +5278,9 @@ function drawStructureOverlay(ctx,S,ox,oy,list,sel){
   ctx.globalAlpha=1;
   const s=sel!=null?list.find(q=>q.id===sel):null;
   if(s){
-    ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.lineJoin='round';
-    trace(structLine(s),!structIsOpen(s));ctx.stroke();ctx.setLineDash([]);
+    ctx.lineJoin='round';trace(structLine(s),!structIsOpen(s));
+    ctx.setLineDash([]);ctx.strokeStyle='rgba(46,26,14,0.8)';ctx.lineWidth=4.5;ctx.stroke(); // v28.1
+    ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke();ctx.setLineDash([]);
     if(!structIsOpen(s)){ctx.globalAlpha=0.12;ctx.fillStyle=gold;ctx.fill();ctx.globalAlpha=1}
     const h=structRotateHandle(s,S),bb=structBBox(s);
     ctx.strokeStyle=gold;ctx.lineWidth=1.5;
@@ -5309,9 +5310,8 @@ function drawStructureOverlay(ctx,S,ox,oy,list,sel){
       ctx.save();ctx.globalAlpha=0.5;ctx.lineCap='butt';ctx.lineJoin=cityDraft.kind==='wall'?'miter':'round';
       trace(pp,false);ctx.strokeStyle=cityDraftColor();ctx.lineWidth=w;ctx.stroke();ctx.restore();
     }
-    ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.setLineDash([6,4]);
-    if(pts.length>=2){trace(pts,false);ctx.stroke()}
-    if(closed&&pts.length>2){ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(X(pts[pts.length-1].x),Y(pts[pts.length-1].y));ctx.lineTo(X(pts[0].x),Y(pts[0].y));ctx.stroke()}
+    if(pts.length>=2){trace(pts,false);ctx.setLineDash([]);ctx.strokeStyle='rgba(46,26,14,0.8)';ctx.lineWidth=4.5;ctx.stroke();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.stroke()} // v28.1
+    if(closed&&pts.length>2){ctx.beginPath();ctx.moveTo(X(pts[pts.length-1].x),Y(pts[pts.length-1].y));ctx.lineTo(X(pts[0].x),Y(pts[0].y));ctx.setLineDash([]);ctx.strokeStyle='rgba(46,26,14,0.8)';ctx.lineWidth=3.2;ctx.stroke();ctx.strokeStyle=gold;ctx.lineWidth=1.2;ctx.setLineDash([6,4]);ctx.stroke()}
     ctx.setLineDash([]);
     if(_cityOrthoMark&&hp&&!_cityOrthoMark.straight){ // small square: this corner is a right angle
       const o={x:X(_cityOrthoMark.at.x),y:Y(_cityOrthoMark.at.y)},k=9;
