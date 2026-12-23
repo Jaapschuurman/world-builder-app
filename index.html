@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>World Builder (v28.2)</title>
+<title>World Builder (v28.3)</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Almendra:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -4122,6 +4122,7 @@ function openMapEditor(id){
   ensureHeightDataCanvas();
   selectedLabelId=null;
   closeLabelDetail(); // ensure label detail is closed
+  mapCanvasGuardCheck(); // v28.3
   if(m.terrain){
     const img=new Image();
     img.onload=()=>{
@@ -7096,8 +7097,61 @@ function updateMapTransform(){
 }
 let _lastZoomKey='';
 
+/* ── v28.3: BIG CANVAS GUARD ──────────────────────────────────────
+   Some devices (iPad, iPhone) cannot hold drawing surfaces as large as a map. Such a canvas
+   stays empty without any error, and the app would then save that emptiness over the real
+   land, biomes, regions and height, and sync it. When a map is opened every big canvas is
+   tested (one pixel written and read back, then restored). If one fails, the pixel data of
+   that map is locked for this session: writes are ignored, so what is saved is what was
+   loaded. The brush tools are switched off; looking around and drawing shapes still work. */
+const MAP_RASTER_FIELDS=['terrain','biomesImage','regionsImage','religionsImage','languagesImage','heightImage','landSig','biomeSig','landPolys','biomePolys','thumbnail'];
+const MAP_RASTER_TOOLS=new Set(['land','biome','eraser','region','religion','language','height','terrain']);
+let _mapCanvasBroken=false;
+function _canvasHoldsPixels(c){
+  try{
+    if(!c||!c.width||!c.height)return true;
+    const ctx=c.getContext('2d');if(!ctx)return false;
+    const x=c.width-1,y=c.height-1;
+    const old=ctx.getImageData(x,y,1,1);
+    const t=ctx.createImageData(1,1);t.data[0]=11;t.data[1]=22;t.data[2]=33;t.data[3]=255;
+    ctx.putImageData(t,x,y);
+    const d=ctx.getImageData(x,y,1,1).data;
+    const ok=d[0]===11&&d[1]===22&&d[2]===33&&d[3]===255;
+    ctx.putImageData(old,x,y);
+    return ok;
+  }catch(e){return false}
+}
+function mapCanvasGuardCheck(){
+  _mapCanvasBroken=false;
+  const list=['terrain-canvas','biomes-canvas','regions-id-canvas','religions-id-canvas','languages-id-canvas'].map(id=>document.getElementById(id));
+  if(typeof heightDataCanvas!=='undefined'&&heightDataCanvas)list.push(heightDataCanvas);
+  for(const c of list){if(window.__wbForceBrokenCanvas||!_canvasHoldsPixels(c)){_mapCanvasBroken=true;break}}
+  if(_mapCanvasBroken&&currentMap&&!currentMap.__rasterLocked){
+    const m=currentMap;
+    for(const k of MAP_RASTER_FIELDS){
+      const v=m[k];
+      if(v===undefined&&(k==='landPolys'||k==='biomePolys')){ // never traced yet: may live in memory, is not saved
+        let tmp;Object.defineProperty(m,k,{get(){return tmp},set(x){tmp=x},enumerable:false,configurable:true});continue;
+      }
+      Object.defineProperty(m,k,{get(){return v},set(_){},enumerable:v!==undefined,configurable:true});
+    }
+    Object.defineProperty(m,'__rasterLocked',{value:true,enumerable:false,configurable:true});
+  }
+  mapCanvasGuardNotice();
+  return _mapCanvasBroken;
+}
+function mapCanvasGuardNotice(){
+  let el=document.getElementById('map-canvas-guard');
+  const c=document.getElementById('map-canvas-container');
+  if(!_mapCanvasBroken||!c){if(el)el.remove();return}
+  if(!el){el=document.createElement('div');el.id='map-canvas-guard';
+    el.style.cssText='position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:40;max-width:min(560px,86%);background:var(--cream);border:2px solid #8b3a3a;border-radius:4px;padding:8px 12px;font-family:var(--font-body);font-size:13px;line-height:1.35;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.35);text-align:center';
+    c.appendChild(el)}
+  el.textContent='This device cannot hold a map this large. You can look around and draw houses, roads, rivers and labels. Land, biomes, regions and height are locked here, so nothing gets lost. Use a computer to change those.';
+}
 let _brushSizeBeforeHeight=null;
 function setMapTool(tool){
+  if(_mapCanvasBroken&&MAP_RASTER_TOOLS.has(tool)){mapCanvasGuardNotice();const _g=document.getElementById('map-canvas-guard');if(_g){_g.style.outline='3px solid #8b3a3a';setTimeout(()=>{_g.style.outline=''},900)}tool='pan'}
   const _prevTool=mapTool;
   requestMapViewRender(); // v25.0: layer visibility may change with the tool
   if(mapTool==='height'&&tool!=='height'&&_brushSizeBeforeHeight!=null){ // v27.8
