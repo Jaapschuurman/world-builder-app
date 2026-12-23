@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>World Builder (v28.1)</title>
+<title>World Builder (v28.2)</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Almendra:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -4637,8 +4637,9 @@ function drawLandVector(ctx,S,ox,oy,vw,vh){
     // Coastline: same look as the raster one at 100% (5 px dark band, 10 px light glow),
     // but with a fixed width on screen however far you zoom in. Land is filled on top,
     // so only the outer half of each stroke remains visible.
-    ctx.strokeStyle='rgba(255,255,255,0.12)';ctx.lineWidth=20;ctx.stroke(path);
-    ctx.strokeStyle='rgb(79,95,119)';ctx.lineWidth=10;ctx.stroke(path); // = rgba(46,26,14,0.6) over the sea colour
+    const _ck=Math.min(1,S); // v28.2: zoomed out the coastline shrinks with the map, like the pixel one did
+    ctx.strokeStyle='rgba(255,255,255,0.12)';ctx.lineWidth=Math.max(1.5,20*_ck);ctx.stroke(path);
+    ctx.strokeStyle='rgb(79,95,119)';ctx.lineWidth=Math.max(1,10*_ck);ctx.stroke(path); // = rgba(46,26,14,0.6) over the sea colour
     ctx.fillStyle=LAND_COLOR;ctx.fill(path,'evenodd');
   }
   // Live preview of the stroke being painted
@@ -7007,7 +7008,7 @@ function renderMapView(){
     const sw=sx1-sx0,sh=sy1-sy0;
     const dx=mapX+sx0*sc,dy=mapY+sy0*sc,dw=sw*sc,dh=sh*sc;
     // v25.2: zoomed in, land and coastline come from the polygons (sharp at any zoom)
-    const useVec=sc>1&&Array.isArray(currentMap.landPolys);
+    const useVec=Array.isArray(currentMap.landPolys); // v28.2: at every zoom
     let landPath=null;
     for(const [id,smooth] of MAP_VIEW_LAYERS){
       const el=document.getElementById(id);
