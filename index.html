@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>World Builder (v28.3)</title>
+<title>World Builder (v28.4)</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Almendra:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -259,7 +259,12 @@ textarea.field-input{resize:vertical;min-height:80px}
 #permission-banner{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--cream);background-image:var(--bg-parchment);background-size:cover;border:3px solid var(--gold);border-radius:4px;padding:10px 14px;display:flex;gap:10px;align-items:center;font-family:var(--font-body);font-size:14px;color:var(--ink);box-shadow:0 6px 20px var(--shadow-deep),inset 1px 1px 0 var(--bark-highlight);z-index:9000;max-width:min(600px,92vw);flex-wrap:wrap;justify-content:center}
 #permission-banner .pb-icon{font-size:18px}
 #permission-banner .pb-text{flex:1;min-width:200px}
-#storage-indicator{position:fixed;bottom:10px;left:12px;font-family:var(--font-pixel);font-size:8px;color:var(--bark-medium);background:rgba(244,228,193,0.9);padding:4px 10px;border:1px solid var(--bark-medium);border-radius:2px;z-index:50;pointer-events:none;transition:opacity 0.3s;letter-spacing:1px}
+/* v28.4: sync button fixed in the bottom-left corner of every page, save status next to it */
+#corner-status{position:fixed;left:12px;bottom:8px;z-index:50;display:flex;align-items:center;gap:8px;pointer-events:none}
+#dbx-fab{pointer-events:auto;font-size:8px;padding:7px 12px;border-width:2px;white-space:nowrap;touch-action:manipulation}
+#dbx-fab[data-state="dirty"]{filter:saturate(1.3) brightness(1.08)}
+#dbx-fab[data-state="error"],#dbx-fab[data-state="auth"],#dbx-fab[data-state="conflict"]{border-color:var(--berry)}
+#storage-indicator{font-family:var(--font-pixel);font-size:8px;color:var(--bark-medium);background:rgba(244,228,193,0.9);padding:4px 10px;border:1px solid var(--bark-medium);border-radius:2px;z-index:50;pointer-events:none;transition:opacity 0.3s;letter-spacing:1px}
 #storage-indicator:empty{opacity:0}
 #storage-indicator[data-status="saving"]{color:var(--bark-dark)}
 #storage-indicator[data-status="saved"]{color:var(--leaf-green)}
@@ -1408,7 +1413,7 @@ textarea.field-input{resize:vertical;min-height:80px}
   <div class="confirm-box parchment-panel" id="confirm-box"></div>
 </div>
 
-<div id="storage-indicator"></div>
+<div id="corner-status"><button class="btn-log small" id="dbx-fab" onclick="dbxFabClick()">☁ Sync</button><div id="storage-indicator"></div></div>
 
 <input type="file" id="portrait-file-input" accept="image/*" style="display:none">
 <input type="file" id="import-file-input" accept=".json" style="display:none">
@@ -1724,8 +1729,8 @@ const DBX_UPLOAD_DELAY=8000;
 let dbx={};
 let _dbxToken=null,_dbxTokenExp=0,_dbxTimer=null,_dbxBusy=false,_dbxUserActed=false,_dbxGen=0;
 let _dbxPaused=false,_dbxReloading=false,_dbxState='',_dbxLastCheck=0,_dbxConflictMeta=null;
-function dbxLoadCfg(){try{dbx=JSON.parse(localStorage.getItem('wb_dropbox')||'null')}catch(e){dbx=null}if(!dbx||typeof dbx!=='object')dbx={}}
-function dbxSaveCfg(){try{localStorage.setItem('wb_dropbox',JSON.stringify(dbx))}catch(e){}}
+function dbxLoadCfg(){try{dbx=JSON.parse(localStorage.getItem('wb_dropbox')||'null')}catch(e){dbx=null}if(!dbx||typeof dbx!=='object')dbx={};dbxFabUpdate()}
+function dbxSaveCfg(){try{localStorage.setItem('wb_dropbox',JSON.stringify(dbx))}catch(e){}dbxFabUpdate()}
 function dbxLinked(){return !!dbx.refreshToken}
 function dbxAppKey(){return dbx.appKey||DBX_DEFAULT_APP_KEY}
 function dbxRedirectUri(){return location.origin+location.pathname}
@@ -1917,8 +1922,27 @@ function dbxIndicator(text,status,fade){
   el.textContent=text;el.dataset.status=status;clearTimeout(el._fade);
   if(fade)el._fade=setTimeout(()=>{if(el.textContent===text)el.textContent=''},fade);
 }
+/* v28.4: the sync button in the bottom-left corner. Always there: it syncs when Dropbox is connected,
+   and opens Settings when it is not. The label shows the state. */
+function dbxFabUpdate(){
+  const b=document.getElementById('dbx-fab');if(!b)return;
+  let st,label,title;
+  if(!dbxLinked()){st='off';label='☁ Sync off';title='Dropbox is not connected on this device. Click to open Settings.'}
+  else if(_dbxState==='syncing'){st='syncing';label='☁ Syncing…';title='Syncing with Dropbox'}
+  else if(_dbxState==='conflict'){st='conflict';label='⚠ Sync: choose';title='Two versions of your world. Click to choose which one to keep.'}
+  else if(_dbxState==='auth'){st='auth';label='⚠ Sync: sign in';title='Dropbox asks you to sign in again. Click to open Settings.'}
+  else if(_dbxState==='error'){st='error';label='⚠ Sync now';title='Could not reach Dropbox. Click to try again.'}
+  else if(dbx.dirty){st='dirty';label='☁ Sync now';title='Changes on this device are waiting to go to Dropbox. Click to sync now.'}
+  else{st='synced';label='☁ Synced';title='Everything is in Dropbox. Click to check for changes from another device.'}
+  if(b.textContent!==label)b.textContent=label;
+  b.dataset.state=st;b.title=title;
+}
+function dbxFabClick(){
+  if(!dbxLinked()||_dbxState==='auth'){const me=document.getElementById('page-map-editor');if(me&&me.classList.contains('active')&&typeof exitMapEditor==='function'){try{exitMapEditor()}catch(e){}}navigate('settings');const el=document.getElementById('dbx-block');if(el&&el.scrollIntoView)el.scrollIntoView({block:'center'});return}
+  dbxSync({manual:true});
+}
 function dbxSetState(s){
-  _dbxState=s;
+  _dbxState=s;dbxFabUpdate();
   if(s==='syncing')dbxIndicator('☁ Syncing…','saving');
   else if(s==='synced')dbxIndicator('☁ Synced','saved',2000);
   else if(s==='error')dbxIndicator('☁ Not synced (offline?)','error',6000);
