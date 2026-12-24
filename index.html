@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>World Builder (v28.4)</title>
+<title>World Builder (v28.5)</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Almendra:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -3883,12 +3883,36 @@ const CANVAS_SIZE=4000;
 // Per-map canvas dimensions. New maps can choose width/height; old maps default to 4000×4000.
 function mapW(m){const mm=m||currentMap;return mm?.width||mm?.size||CANVAS_SIZE}
 function mapH(m){const mm=m||currentMap;return mm?.height||mm?.size||CANVAS_SIZE}
+/* ── v28.5: LIGHT MAP VIEW ────────────────────────────────────────
+   A map needs about a dozen drawing surfaces of its full size (6000x4000 = 96 MB each). An
+   iPad or iPhone closes the page long before that. There the map opens in a light view:
+   the big surfaces stay 1x1, nothing of the pixel data is decoded, and land and biomes are
+   drawn from their polygons. The pixel data is locked (see BIG CANVAS GUARD), the brush
+   tools are off; looking around, shapes, labels and measuring work as usual. */
+let _mapLite=false;
+const MAP_LITE_MAX_AREA=4194304; // 2048 x 2048: below this a phone manages the normal way
+function mapLiteWanted(w,h){
+  if(window.__wbForceLite!=null)return !!window.__wbForceLite;
+  const ua=navigator.userAgent||'';
+  const ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  return ios&&w*h>MAP_LITE_MAX_AREA;
+}
+function mapLiteInit(){ // instead of loading the pixel layers
+  landStroke=null;
+  if(currentMap.biomePolys&&typeof currentMap.biomePolys==='object')biomeMarkSynced();
+  terrainDirty=false;thumbnailDirty=false;
+  pushHistory();
+  requestMapViewRender();
+}
 function setCanvasSize(w,h){
   if(h==null)h=w; // backward compat: single arg = square
+  _mapLite=mapLiteWanted(w,h);
+  const _rw=w,_rh=h;if(_mapLite){w=1;h=1}
   ['waves-canvas','terrain-canvas','biomes-canvas','coastline-canvas','height-canvas','regions-id-canvas','regions-overlay-canvas','religions-id-canvas','religions-overlay-canvas','languages-id-canvas','languages-overlay-canvas'].forEach(id=>{
     const el=document.getElementById(id);
     if(el){el.width=w;el.height=h;el._dv=(el._dv||0)+1}
   });
+  w=_rw;h=_rh;
   ['paths-svg','measurements-svg'].forEach(id=>{
     const el=document.getElementById(id);
     if(el){el.setAttribute('width',w);el.setAttribute('height',h)}
@@ -4147,7 +4171,8 @@ function openMapEditor(id){
   selectedLabelId=null;
   closeLabelDetail(); // ensure label detail is closed
   mapCanvasGuardCheck(); // v28.3
-  if(m.terrain){
+  if(_mapLite){mapLiteInit()}
+  else if(m.terrain){
     const img=new Image();
     img.onload=()=>{
       terrainCtx.clearRect(0,0,mapW(),mapH());
@@ -7149,7 +7174,8 @@ function mapCanvasGuardCheck(){
   _mapCanvasBroken=false;
   const list=['terrain-canvas','biomes-canvas','regions-id-canvas','religions-id-canvas','languages-id-canvas'].map(id=>document.getElementById(id));
   if(typeof heightDataCanvas!=='undefined'&&heightDataCanvas)list.push(heightDataCanvas);
-  for(const c of list){if(window.__wbForceBrokenCanvas||!_canvasHoldsPixels(c)){_mapCanvasBroken=true;break}}
+  if(_mapLite)_mapCanvasBroken=true;
+  else for(const c of list){if(window.__wbForceBrokenCanvas||!_canvasHoldsPixels(c)){_mapCanvasBroken=true;break}}
   if(_mapCanvasBroken&&currentMap&&!currentMap.__rasterLocked){
     const m=currentMap;
     for(const k of MAP_RASTER_FIELDS){
@@ -7171,7 +7197,8 @@ function mapCanvasGuardNotice(){
   if(!el){el=document.createElement('div');el.id='map-canvas-guard';
     el.style.cssText='position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:40;max-width:min(560px,86%);background:var(--cream);border:2px solid #8b3a3a;border-radius:4px;padding:8px 12px;font-family:var(--font-body);font-size:13px;line-height:1.35;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.35);text-align:center';
     c.appendChild(el)}
-  el.textContent='This device cannot hold a map this large. You can look around and draw houses, roads, rivers and labels. Land, biomes, regions and height are locked here, so nothing gets lost. Use a computer to change those.';
+  el.textContent='This device cannot hold a map this large. You can look around and draw houses, roads, rivers and labels. Land, biomes, regions and height are locked here, so nothing gets lost. Use a computer to change those.'+((_mapLite&&currentMap&&!Array.isArray(currentMap.landPolys))?' No land to show yet: open and save this map once on a computer.':'');
+  if(_mapLite&&!el._x){el._x=1;el.style.cursor='pointer';el.title='Tap to hide';el.onclick=()=>{el.style.display='none'}}
 }
 let _brushSizeBeforeHeight=null;
 function setMapTool(tool){
@@ -8264,6 +8291,7 @@ function restoreHistoryAt(i){
   if(snap.scaleBarX!=null)currentMap.scaleBarX=snap.scaleBarX;
   if(snap.scaleBarY!=null)currentMap.scaleBarY=snap.scaleBarY;
   if(snap.scaleBarVisible!=null)currentMap.scaleBarVisible=snap.scaleBarVisible;
+  if(_mapLite){terrainDirty=false;thumbnailDirty=false;renderBgLayers();renderMapLabels();renderPaths();renderScaleBar();renderMeasurements();renderMapSidebar();requestMapViewRender();saveCurrentMap();updateUndoRedoButtons();return} // v28.5
   // Restore regions canvas
   if(regionsCtx){
     regionsCtx.clearRect(0,0,mapW(),mapH());
@@ -9206,7 +9234,7 @@ function invalidateRegionCentroidsCache(){_regionCentroidsCache=null}
 function computeRegionCentroids(){
   // Single-pass scan over the region ID canvas. Each region's centroid is the
   // average of all its painted pixel coordinates.
-  if(!regionsCtx||!currentMap)return {};
+  if(!regionsCtx||!currentMap||_mapLite)return {}; // v28.5: no pixel layers in the light view
   const w=mapW(),h=mapH();
   let imgData;
   try{imgData=regionsCtx.getImageData(0,0,w,h).data}catch(e){return {}}
@@ -10680,7 +10708,7 @@ function _heightColorForValue(v){
 
 /* Initialize the offscreen data canvas. Called once from openMapEditor. */
 function ensureHeightDataCanvas(){
-  const W=mapW(),H=mapH();
+  const W=_mapLite?1:mapW(),H=_mapLite?1:mapH();
   if(!heightDataCanvas){
     heightDataCanvas=document.createElement('canvas');
   }
